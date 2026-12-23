@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>esp-ble-hci installer</title>
+  <script type="module"
+    src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: .3rem .6rem; border-bottom: 1px solid #8884; }
+    .no { color: #b45309; }
+    .yes { color: #15803d; }
+    #unsupported { display: none; color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <h1>esp-ble-hci</h1>
+  <p>
+    Turns an ESP32 into a plain Bluetooth LE controller on a UART: the radio's HCI
+    (H4) stream is passed through unchanged, so the host sees an ordinary HCI
+    controller. Plug the board in over USB, press install, pick its serial port.
+    The chip is detected and the matching firmware is written.
+  </p>
+
+  <esp-web-install-button manifest="manifest.json">
+    <span slot="unsupported" id="unsupported">
+      This browser has no Web Serial. Use Chrome or Edge on a desktop.
+    </span>
+  </esp-web-install-button>
+  <script>
+    if (!('serial' in navigator)) document.getElementById('unsupported').style.display = 'block';
+  </script>
+
+  <h2>Wiring</h2>
+  <p>
+    Cross the lines: the chip's TX goes to the host's RX and the chip's RX to the
+    host's TX, plus a common ground. Logs never use this UART. The UART runs at
+    921600 baud, 8N1, no flow control.
+  </p>
+  <table>
+    <thead><tr><th>Chip</th><th>RX pin</th><th>TX pin</th><th>Tested on hardware</th></tr></thead>
+    <tbody id="chips"></tbody>
+  </table>
+  <script>
+    fetch('chips.json').then((r) => r.json()).then((chips) => {
+      const rows = document.getElementById('chips');
+      for (const c of chips) {
+        const tr = document.createElement('tr');
+        for (const text of [c.chip, `GPIO${c.rx}`, `GPIO${c.tx}`, c.tested ? 'yes' : 'builds only']) {
+          const td = document.createElement('td');
+          td.textContent = text;
+          if (text === 'yes') td.className = 'yes';
+          if (text === 'builds only') td.className = 'no';
+          tr.appendChild(td);
+        }
+        rows.appendChild(tr);
+      }
+    });
+  </script>
+  <p>
+    The image declares 4 MB of flash. Boards with less may log a flash size warning at boot.
+  </p>
+</body>
+</html>

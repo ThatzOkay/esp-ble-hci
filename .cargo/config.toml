@@ -1,0 +1,26 @@
+# The target depends on the chip, so pass it with --target next to the chip feature:
+#   C3: cargo build --release
+#   C6: cargo build --release --no-default-features --features esp32c6 --target riscv32imac-unknown-none-elf
+#   H2: cargo build --release --no-default-features --features esp32h2 --target riscv32imac-unknown-none-elf
+# Default is the C3, matching the default `esp32c3` feature.
+[build]
+target = "riscv32imc-unknown-none-elf"
+
+[target.riscv32imc-unknown-none-elf]
+rustflags = ["-C", "link-arg=-Tlinkall.x", "-C", "force-frame-pointers"]
+runner = "esptool --chip auto --port /dev/ttyACM0 --before default-reset --after hard-reset write-flash"
+
+[target.riscv32imac-unknown-none-elf]
+rustflags = ["-C", "link-arg=-Tlinkall.x", "-C", "force-frame-pointers"]
+runner = "esptool --chip auto --port /dev/ttyACM0 --before default-reset --after hard-reset write-flash"
+
+[target.xtensa-esp32-none-elf]
+rustflags = ["-C", "link-arg=-Tlinkall.x"]
+runner = "esptool --chip auto --port /dev/ttyACM0 --before default-reset --after hard-reset write-flash"
+
+[target.xtensa-esp32s3-none-elf]
+rustflags = ["-C", "link-arg=-Tlinkall.x"]
+runner = "esptool --chip auto --port /dev/ttyACM0 --before default-reset --after hard-reset write-flash"
+
+[env]
+ESP_LOG = "info"
