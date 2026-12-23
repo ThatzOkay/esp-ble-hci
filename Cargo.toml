@@ -35,6 +35,8 @@ esp32c61 = ["esp-hal/esp32c61", "esp-radio/esp32c61", "esp-rtos/esp32c61", "esp-
 esp32h2 = ["esp-hal/esp32h2", "esp-radio/esp32h2", "esp-rtos/esp32h2", "esp-alloc/esp32h2", "esp-bootloader-esp-idf/esp32h2", "esp-backtrace/esp32h2", "esp-println/esp32h2", "esp-println/jtag-serial"]
 # Skip the UART pipe: talk HCI to the radio directly and print the answers on the USB port.
 selftest = ["dep:embassy-time"]
+# Log every H4 packet crossing the pipe, in both directions, on the log port.
+trace = []
 
 [profile.release]
 opt-level = "s"
