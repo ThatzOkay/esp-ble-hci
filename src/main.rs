@@ -60,12 +60,16 @@ async fn main(_spawner: Spawner) {
     loop {
         match select(rx.read_async(&mut from_host), ble.read_async(&mut from_radio)).await {
             Either::First(Ok(n)) => {
+                #[cfg(feature = "trace")]
+                println!("host->radio {n} bytes: {:02x?}", &from_host[..n.min(16)]);
                 if let Err(e) = ble.write_async(&from_host[..n]).await {
                     println!("host->radio write error: {:?}", e);
                 }
             }
             Either::First(Err(e)) => println!("uart rx error: {:?}", e),
             Either::Second(Ok(n)) => {
+                #[cfg(feature = "trace")]
+                println!("radio->host {n} bytes: {:02x?}", &from_radio[..n.min(16)]);
                 if let Err(e) = tx.write_async(&from_radio[..n]).await {
                     println!("radio->host write error: {:?}", e);
                 }
