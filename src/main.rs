@@ -23,8 +23,9 @@ use esp_radio::ble::controller::BleConnector;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
-/// Baud rate of the HCI UART. No RTS/CTS, so keep it fast enough to drain.
-const BAUD: u32 = 921_600;
+/// Baud rate of the HCI UART. No RTS/CTS, so keep it fast enough to drain. The NanoKVM's 8250 UART
+/// (25 MHz / 16 base clock, integer divisor) runs 115200 at 111607 (divisor 14, 3% off): fine.
+const BAUD: u32 = 115_200;
 /// An H4 packet is at most 1 + 4 + 251 bytes (ACL); round up.
 const BUF: usize = 512;
 
