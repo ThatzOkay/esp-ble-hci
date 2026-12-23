@@ -1,8 +1,8 @@
 name: Build and deploy installer
 
-# Builds every chip, merges each into one flashable image, and publishes the
-# web installer (dist/) to GitHub Pages. One-time setup: repo Settings -> Pages
-# -> Build and deployment -> Source -> "GitHub Actions".
+# One job per chip builds and merges its image; the last job collects them and
+# publishes the web installer to GitHub Pages. One-time setup: repo Settings ->
+# Pages -> Build and deployment -> Source -> "GitHub Actions".
 
 on:
   push:
@@ -15,28 +15,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  matrix:
     runs-on: ubuntu-latest
+    outputs:
+      chips: ${{ steps.matrix.outputs.chips }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: matrix
+        run: echo "chips=$(scripts/matrix.sh)" >>"$GITHUB_OUTPUT"
+
+  build:
+    needs: matrix
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.chips) }}
+    name: build ${{ matrix.chip }}
     steps:
       - uses: actions/checkout@v4
 
-      # RISC-V chips build on stable; Xtensa chips (ESP32, S3) need the esp fork.
       - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !startsWith(matrix.target, 'xtensa-') }}
         with:
-          targets: riscv32imc-unknown-none-elf,riscv32imac-unknown-none-elf
+          targets: ${{ matrix.target }}
+      # Xtensa chips (ESP32, S3) need the esp fork of Rust.
       - uses: esp-rs/xtensa-toolchain@v1.6
+        if: ${{ startsWith(matrix.target, 'xtensa-') }}
         with:
           default: false
-          buildtargets: esp32,esp32s3
+          buildtargets: ${{ matrix.chip }}
           ldproxy: false
           export-file: /home/runner/export-esp.sh
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.chip }}
+          workspaces: ". -> target/${{ matrix.chip }}"
       - run: cargo install espflash --locked
 
-      - run: scripts/build-all.sh
-      - run: scripts/package.sh
+      - run: scripts/build.sh ${{ matrix.chip }}
+      - run: scripts/package.sh chip ${{ matrix.chip }}
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.chip }}
+          path: dist/${{ matrix.chip }}.bin
+          if-no-files-found: error
+
+  site:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: dist
+          merge-multiple: true
+      - run: scripts/package.sh site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
@@ -44,7 +81,7 @@ jobs:
   deploy:
     # Only the main branch publishes; pull requests just prove everything builds.
     if: github.event_name != 'pull_request'
-    needs: build
+    needs: site
     runs-on: ubuntu-latest
     permissions:
       pages: write
