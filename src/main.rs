@@ -71,8 +71,16 @@ async fn main(_spawner: Spawner) {
             Either::Second(Ok(n)) => {
                 #[cfg(feature = "trace")]
                 println!("radio->host {n} bytes: {:02x?}", &from_radio[..n.min(16)]);
-                if let Err(e) = tx.write_async(&from_radio[..n]).await {
-                    println!("radio->host write error: {:?}", e);
+                // A write may take only part of the packet (it stops when the FIFO is full).
+                let mut rest = &from_radio[..n];
+                while !rest.is_empty() {
+                    match tx.write_async(rest).await {
+                        Ok(written) => rest = &rest[written..],
+                        Err(e) => {
+                            println!("radio->host write error: {:?}", e);
+                            break;
+                        }
+                    }
                 }
             }
             Either::Second(Err(e)) => println!("radio read error: {:?}", e),
