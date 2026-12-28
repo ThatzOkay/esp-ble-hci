@@ -22,3 +22,7 @@ pub const HCI_PINS: (u8, u8) = (17, 16);
 pub const HCI_PINS: (u8, u8) = (18, 17);
 #[cfg(feature = "esp32h2")]
 pub const HCI_PINS: (u8, u8) = (23, 24);
+
+/// The HCI UART's `(cts, rts)` GPIO numbers, for the `flow-control` feature.
+#[cfg(all(feature = "flow-control", feature = "esp32c3"))]
+pub const HCI_FLOW_PINS: (u8, u8) = (6, 7);

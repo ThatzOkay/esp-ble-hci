@@ -12,6 +12,8 @@ mod chip;
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either, select};
 use esp_backtrace as _;
+#[cfg(feature = "flow-control")]
+use esp_hal::uart::{CtsConfig, HwFlowControl, RtsConfig};
 use esp_hal::{
     Config,
     gpio::AnyPin,
@@ -23,8 +25,9 @@ use esp_radio::ble::controller::BleConnector;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
-/// Baud rate of the HCI UART. No RTS/CTS, so keep it fast enough to drain. The NanoKVM's 8250 UART
-/// (25 MHz / 16 base clock, integer divisor) runs 115200 at 111607 (divisor 14, 3% off): fine.
+/// Baud rate of the HCI UART. Without the `flow-control` feature nothing paces the link, so keep
+/// it fast enough to drain. The NanoKVM's 8250 UART (25 MHz / 16 base clock, integer divisor) runs
+/// 115200 at 111607 (divisor 14, 3% off): fine.
 const BAUD: u32 = 115_200;
 /// An H4 packet is at most 1 + 4 + 251 bytes (ACL); round up.
 const BUF: usize = 512;
@@ -47,12 +50,26 @@ async fn main(_spawner: Spawner) {
     let (rx_gpio, tx_gpio) = chip::HCI_PINS;
     // SAFETY: nothing else in this firmware uses these two GPIOs.
     let (rx_pin, tx_pin) = unsafe { (AnyPin::steal(rx_gpio), AnyPin::steal(tx_gpio)) };
-    let (mut rx, mut tx) = Uart::new(peripherals.UART1, uart::Config::default().with_baudrate(BAUD))
+    let config = uart::Config::default().with_baudrate(BAUD);
+    #[cfg(feature = "flow-control")]
+    let config = config.with_hw_flow_ctrl(HwFlowControl {
+        cts: CtsConfig::Enabled,
+        // Deassert RTS with room left in the 128 byte FIFO for bytes already on the way.
+        rts: RtsConfig::Enabled(100),
+    });
+    let uart = Uart::new(peripherals.UART1, config)
         .expect("uart config")
         .with_rx(rx_pin)
-        .with_tx(tx_pin)
-        .into_async()
-        .split();
+        .with_tx(tx_pin);
+    #[cfg(feature = "flow-control")]
+    let uart = {
+        let (cts_gpio, rts_gpio) = chip::HCI_FLOW_PINS;
+        // SAFETY: nothing else in this firmware uses these two GPIOs.
+        let (cts, rts) = unsafe { (AnyPin::steal(cts_gpio), AnyPin::steal(rts_gpio)) };
+        println!("esp-ble-hci: flow control CTS=GPIO{cts_gpio} RTS=GPIO{rts_gpio}");
+        uart.with_cts(cts).with_rts(rts)
+    };
+    let (mut rx, mut tx) = uart.into_async().split();
 
     println!("esp-ble-hci: HCI/H4 pipe up, UART1 RX=GPIO{rx_gpio} TX=GPIO{tx_gpio} at {BAUD} baud");
 
