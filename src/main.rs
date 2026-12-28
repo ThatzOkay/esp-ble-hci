@@ -25,9 +25,7 @@ use esp_radio::ble::controller::BleConnector;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
-/// Baud rate of the HCI UART. Without the `flow-control` feature nothing paces the link, so keep
-/// it fast enough to drain. The NanoKVM's 8250 UART (25 MHz / 16 base clock, integer divisor) runs
-/// 115200 at 111607 (divisor 14, 3% off): fine.
+/// The NanoKVM's UART cannot make 921600; it runs 115200 at 111607 (3% off), which works.
 const BAUD: u32 = 115_200;
 /// An H4 packet is at most 1 + 4 + 251 bytes (ACL); round up.
 const BUF: usize = 512;
@@ -54,7 +52,6 @@ async fn main(_spawner: Spawner) {
     #[cfg(feature = "flow-control")]
     let config = config.with_hw_flow_ctrl(HwFlowControl {
         cts: CtsConfig::Enabled,
-        // Deassert RTS with room left in the 128 byte FIFO for bytes already on the way.
         rts: RtsConfig::Enabled(100),
     });
     let uart = Uart::new(peripherals.UART1, config)
@@ -88,7 +85,6 @@ async fn main(_spawner: Spawner) {
             Either::Second(Ok(n)) => {
                 #[cfg(feature = "trace")]
                 println!("radio->host {n} bytes: {:02x?}", &from_radio[..n.min(16)]);
-                // A write may take only part of the packet (it stops when the FIFO is full).
                 let mut rest = &from_radio[..n];
                 while !rest.is_empty() {
                     match tx.write_async(rest).await {
