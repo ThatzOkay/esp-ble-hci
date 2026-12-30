@@ -6,8 +6,17 @@
 //! plain H4 controller. Logs go to the USB Serial/JTAG port, not the UART.
 #![no_std]
 #![no_main]
+// The QEMU build has no HCI pipe.
+#![cfg_attr(feature = "qemu", allow(dead_code, unused_imports))]
+
+extern crate alloc;
 
 mod chip;
+mod cli;
+mod commands;
+mod config;
+mod console;
+mod save;
 
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either, select};
@@ -16,6 +25,7 @@ use esp_backtrace as _;
 use esp_hal::uart::{CtsConfig, HwFlowControl, RtsConfig};
 use esp_hal::{
     Config,
+    flash::Flash,
     gpio::AnyPin,
     timer::timg::TimerGroup,
     uart::{self, Uart},
@@ -23,15 +33,35 @@ use esp_hal::{
 use esp_println::println;
 use esp_radio::ble::controller::BleConnector;
 
+use crate::{cli::Cli, config::Config as AppConfig};
+
 esp_bootloader_esp_idf::esp_app_desc!();
 
-/// The NanoKVM's UART cannot make 921600; it runs 115200 at 111607 (3% off), which works.
-const BAUD: u32 = 115_200;
 /// An H4 packet is at most 1 + 4 + 251 bytes (ACL); round up.
 const BUF: usize = 512;
 
+/// QEMU: only the config and the CLI, there is no radio to talk to.
+#[cfg(feature = "qemu")]
 #[esp_rtos::main]
-async fn main(_spawner: Spawner) {
+async fn main(spawner: Spawner) {
+    let peripherals = esp_hal::init(Config::default());
+
+    esp_alloc::heap_allocator!(size: 36 * 1024);
+
+    let timg0 = TimerGroup::new(peripherals.TIMG0);
+    esp_rtos::start(timg0.timer0);
+
+    let flash = Flash::new(peripherals.FLASH, Default::default()).expect("flash");
+    let config = AppConfig::config_init(flash);
+
+    println!("esp-ble-hci: QEMU build, CLI on UART0");
+
+    spawner.spawn(cli_task(console::console_rx!(peripherals), config).unwrap());
+}
+
+#[cfg(not(feature = "qemu"))]
+#[esp_rtos::main]
+async fn main(spawner: Spawner) {
     let peripherals = esp_hal::init(Config::default());
 
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 64 * 1024);
@@ -45,16 +75,20 @@ async fn main(_spawner: Spawner) {
     #[cfg(feature = "selftest")]
     selftest(&mut ble).await;
 
+    let flash = Flash::new(peripherals.FLASH, Default::default()).expect("flash");
+    let config = AppConfig::config_init(flash);
+    let baud = config.baud_rate();
+
     let (rx_gpio, tx_gpio) = chip::HCI_PINS;
     // SAFETY: nothing else in this firmware uses these two GPIOs.
     let (rx_pin, tx_pin) = unsafe { (AnyPin::steal(rx_gpio), AnyPin::steal(tx_gpio)) };
-    let config = uart::Config::default().with_baudrate(BAUD);
+    let uart_config = uart::Config::default().with_baudrate(baud);
     #[cfg(feature = "flow-control")]
-    let config = config.with_hw_flow_ctrl(HwFlowControl {
+    let uart_config = uart_config.with_hw_flow_ctrl(HwFlowControl {
         cts: CtsConfig::Enabled,
         rts: RtsConfig::Enabled(100),
     });
-    let uart = Uart::new(peripherals.UART1, config)
+    let uart = Uart::new(peripherals.UART1, uart_config)
         .expect("uart config")
         .with_rx(rx_pin)
         .with_tx(tx_pin);
@@ -68,7 +102,9 @@ async fn main(_spawner: Spawner) {
     };
     let (mut rx, mut tx) = uart.into_async().split();
 
-    println!("esp-ble-hci: HCI/H4 pipe up, UART1 RX=GPIO{rx_gpio} TX=GPIO{tx_gpio} at {BAUD} baud");
+    println!("esp-ble-hci: HCI/H4 pipe up, UART1 RX=GPIO{rx_gpio} TX=GPIO{tx_gpio} at {baud} baud");
+
+    spawner.spawn(cli_task(console::console_rx!(peripherals), config).unwrap());
 
     let mut from_host = [0u8; BUF];
     let mut from_radio = [0u8; BUF];
@@ -101,6 +137,12 @@ async fn main(_spawner: Spawner) {
     }
 }
 
+#[embassy_executor::task]
+async fn cli_task(console: console::ConsoleRx, config: AppConfig) {
+    let mut cli = Cli::new(config);
+    cli.cli_run(console).await;
+}
+
 /// Walk the H4 packets in `buf` (event packets only) and call `f(event code, parameters)`.
 #[cfg(feature = "selftest")]
 fn for_each_event(mut buf: &[u8], mut f: impl FnMut(u8, &[u8])) {
@@ -122,7 +164,12 @@ async fn selftest(ble: &mut BleConnector<'_>) {
     let mut buf = [0u8; BUF];
     let commands: [(&str, &[u8]); 3] = [
         ("reset", &[0x01, 0x03, 0x0c, 0x00]),
-        ("set scan params", &[0x01, 0x0b, 0x20, 0x07, 0x00, 0x10, 0x00, 0x10, 0x00, 0x00, 0x00]),
+        (
+            "set scan params",
+            &[
+                0x01, 0x0b, 0x20, 0x07, 0x00, 0x10, 0x00, 0x10, 0x00, 0x00, 0x00,
+            ],
+        ),
         ("scan enable", &[0x01, 0x0c, 0x20, 0x02, 0x01, 0x00]),
     ];
     for (name, cmd) in commands {

@@ -16,9 +16,10 @@ esp-alloc = "0.12.0"
 esp-bootloader-esp-idf = "0.7.0"
 esp-backtrace = { version = "0.21.0", features = ["panic-handler", "println"] }
 esp-println = { version = "0.19.0", default-features = false, features = ["critical-section", "colors"] }
+critical-section = "1.2.0"
 embassy-executor = "0.10.0"
 embassy-futures = "0.1.2"
-embassy-time = { version = "0.5.2", optional = true }
+embassy-time = "0.5.2"
 
 [features]
 # Pick exactly one chip. Each also needs its own --target, see .cargo/config.toml.
@@ -33,8 +34,11 @@ esp32c5 = ["esp-hal/esp32c5", "esp-radio/esp32c5", "esp-rtos/esp32c5", "esp-allo
 esp32c6 = ["esp-hal/esp32c6", "esp-radio/esp32c6", "esp-rtos/esp32c6", "esp-alloc/esp32c6", "esp-bootloader-esp-idf/esp32c6", "esp-backtrace/esp32c6", "esp-println/esp32c6", "esp-println/jtag-serial"]
 esp32c61 = ["esp-hal/esp32c61", "esp-radio/esp32c61", "esp-rtos/esp32c61", "esp-alloc/esp32c61", "esp-bootloader-esp-idf/esp32c61", "esp-backtrace/esp32c61", "esp-println/esp32c61", "esp-println/jtag-serial"]
 esp32h2 = ["esp-hal/esp32h2", "esp-radio/esp32h2", "esp-rtos/esp32h2", "esp-alloc/esp32h2", "esp-bootloader-esp-idf/esp32h2", "esp-backtrace/esp32h2", "esp-println/esp32h2", "esp-println/jtag-serial"]
+# Run the CLI in Espressif's QEMU (scripts/qemu.sh): an ESP32-C3 without the radio and the HCI
+# pipe, console on UART0. Use instead of a chip feature, not next to one.
+qemu = ["esp-hal/esp32c3", "esp-radio/esp32c3", "esp-rtos/esp32c3", "esp-alloc/esp32c3", "esp-bootloader-esp-idf/esp32c3", "esp-backtrace/esp32c3", "esp-println/esp32c3", "esp-println/uart"]
 # Skip the UART pipe: talk HCI to the radio directly and print the answers on the USB port.
-selftest = ["dep:embassy-time"]
+selftest = []
 # RTS/CTS on the HCI UART (C3 only). The host needs it wired and switched on.
 flow-control = []
 # Log every H4 packet crossing the pipe, in both directions, on the log port.
