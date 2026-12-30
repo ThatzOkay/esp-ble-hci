@@ -45,9 +45,9 @@ pub fn handle_baudrate(cli: &mut Cli, argc: usize, argv: &[&str]) {
     }
 
     let baud = cli.extract_non_neg_int(argv[0], 0);
-    
-    if baud == 0 || baud == -1 || baud < 5_000_000  {
-        disp_baudrate(cli);
+
+    if baud <= 0 || baud > 5_000_000 {
+        println!("Baud rate must be between 1 and 5000000");
         return;
     }
 
